@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,8 +71,12 @@ def call_model(provider: str, model: str, prompt: str) -> str:
         cfg["url"], data=body,
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        data = json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            data = json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[:500]
+        raise RuntimeError(f"HTTP {exc.code}: {detail}") from exc
     return data["choices"][0]["message"]["content"]
 
 
@@ -114,11 +119,18 @@ def main() -> None:
                     if key in done:
                         continue
                     prompt = prompt_fn(case, option)
-                    try:
-                        raw = call_model(args.provider, model, prompt)
-                        error = None
-                    except Exception as exc:  # keep going, record the failure
-                        raw, error = None, str(exc)
+                    raw, error = None, None
+                    for attempt in range(4):
+                        try:
+                            raw = call_model(args.provider, model, prompt)
+                            error = None
+                            break
+                        except Exception as exc:  # retry transient 429/503, then record
+                            error = str(exc)
+                            if attempt < 3 and ("429" in error or "503" in error or "500" in error):
+                                time.sleep(5 * (2 ** attempt))
+                            else:
+                                break
                     record = {
                         "case_id": case["case_id"],
                         "kind": case["kind"],
