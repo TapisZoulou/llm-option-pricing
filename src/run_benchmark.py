@@ -80,6 +80,23 @@ def call_model(provider: str, model: str, prompt: str) -> str:
     return data["choices"][0]["message"]["content"]
 
 
+def load_done(out_file: Path) -> set:
+    """Requests already answered successfully, keyed by (kind, case_id, ...).
+
+    kind matters: cases.csv and cases_canonical.csv both number cases from 0,
+    so without it a canonical run after the main run would skip everything.
+    Error records do not count as done, so a quota outage can be resumed.
+    """
+    done = set()
+    if out_file.exists():
+        for line in out_file.read_text().splitlines():
+            if line.strip():
+                r = json.loads(line)
+                if not r.get("error"):
+                    done.add((r["kind"], r["case_id"], r["option"], r["condition"]))
+    return done
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", choices=PROVIDERS, required=True)
@@ -98,15 +115,11 @@ def main() -> None:
 
     safe_model = model.replace("/", "_")
     out_file = ROOT / "data" / f"responses_{args.provider}_{safe_model}.jsonl"
-    done = set()
-    if out_file.exists():
-        for line in out_file.read_text().splitlines():
-            if line.strip():
-                r = json.loads(line)
-                done.add((r["case_id"], r["option"], r["condition"]))
+    done = load_done(out_file)
 
     total = len(cases) * 2 * 2
     count = 0
+    consecutive_errors = 0
     with out_file.open("a") as out:
         for case in cases:
             for option in ("call", "put"):
@@ -115,7 +128,7 @@ def main() -> None:
                     ("reformulated", reformulated_prompt),
                 ):
                     count += 1
-                    key = (case["case_id"], option, condition)
+                    key = (case["kind"], case["case_id"], option, condition)
                     if key in done:
                         continue
                     prompt = prompt_fn(case, option)
@@ -147,6 +160,12 @@ def main() -> None:
                     out.flush()
                     print(f"[{count}/{total}] case {case['case_id']} {option} {condition}"
                           + (f" ERROR {error}" if error else " ok"))
+                    consecutive_errors = consecutive_errors + 1 if error else 0
+                    if consecutive_errors >= 5:
+                        raise SystemExit(
+                            "5 errors in a row (quota or outage?): stopping here. "
+                            "Rerun the same command later, answered requests are skipped."
+                        )
                     time.sleep(args.sleep)
     print(f"Done. Raw responses in {out_file}")
 

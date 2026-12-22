@@ -1,6 +1,9 @@
-# Protocol, to be frozen after the pilot
+# Protocol, frozen 2026-12-18
 
-Status: draft, December 2026. Pilot on 20 cases, then this protocol is frozen before full data collection.
+Status: frozen after the pilot (5 cases, 20 responses, Gemini 3.5 Flash-Lite),
+before full data collection. Cases, prompts and metrics do not change after
+this point. Documented deviation from the draft: Gemini 3.5 Flash-Lite
+instead of Flash, which returned 503 on the free tier during the pilot.
 
 ## Hypotheses, written before seeing results
 
@@ -11,7 +14,10 @@ Status: draft, December 2026. Pilot on 20 cases, then this protocol is frozen be
 
 ## Cases
 
-Grid over spot (80, 100, 120), strike (80, 100, 120), maturity (1 week, 1 month, 6 months, 1 year), volatility (10%, 25%, 60%), rate (0%, 3%). Sample about 200 cases, each as call and put.
+200 cases with parameters drawn continuously at a fixed seed (non-canonical
+values, so answers cannot come from memorized textbook examples), each asked
+as call and put. A separate set of 20 canonical cases (round parameters)
+measures the memory-vs-computation gap.
 
 ## Conditions
 
